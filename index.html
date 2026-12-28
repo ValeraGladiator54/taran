@@ -8,16 +8,15 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
-  #dash{position:fixed;left:0;right:0;bottom:0;height:34vh;z-index:1;pointer-events:none;
-    background:linear-gradient(#2a1f17 0%,#120d09 30%,#0a0706 100%);border-top:.4vh solid #3b2d22}
-  #wheel{position:fixed;left:50%;bottom:-24vh;width:56vh;height:56vh;margin-left:-28vh;border-radius:50%;box-sizing:border-box;
-    border:2.4vh solid #1d1714;box-shadow:inset 0 0 0 .4vh #3a2f28,0 0 4vh rgba(0,0,0,.9);z-index:3;pointer-events:none}
+  #wheel{position:fixed;left:50%;bottom:-22vh;width:40vh;height:40vh;margin-left:-20vh;border-radius:50%;box-sizing:border-box;
+    border:1.6vh solid #1d1714;box-shadow:0 0 3vh rgba(0,0,0,.8);z-index:3;pointer-events:none;opacity:.9}
   #wheel::before,#wheel::after{content:"";position:absolute;background:#1d1714}
-  #wheel::before{left:0;right:0;top:50%;height:3vh;margin-top:-1.5vh}
-  #wheel::after{top:0;bottom:50%;left:50%;width:3vh;margin-left:-1.5vh}
+  #wheel::before{left:0;right:0;top:50%;height:2.4vh;margin-top:-1.2vh}
+  #wheel::after{top:0;bottom:50%;left:50%;width:2.4vh;margin-left:-1.2vh}
   #hud{position:fixed;top:3vh;left:4vw;color:#ffe9c9;font-size:4vmin;text-shadow:0 0 8px #000;z-index:5;pointer-events:none}
-  #speed{position:fixed;right:6vw;bottom:5vh;color:#ffb46b;text-align:right;z-index:5;pointer-events:none;text-shadow:0 0 12px rgba(255,140,60,.6)}
-  #kmh{font-size:12vmin;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+  #dbg{position:fixed;top:12vh;left:4vw;color:#ffe9c9;font-size:2.6vmin;opacity:.6;text-shadow:0 0 6px #000;z-index:5;pointer-events:none}
+  #speed{position:fixed;right:6vw;bottom:4vh;color:#ffb46b;text-align:right;z-index:5;pointer-events:none;text-shadow:0 0 12px rgba(255,140,60,.6)}
+  #kmh{font-size:10vmin;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
   #speed small{display:block;font-size:3vmin;opacity:.8}
   .pad{position:fixed;bottom:0;height:45vh;width:30vw;z-index:4;background:transparent}
   #gas{right:0} #brake{left:0}
@@ -34,7 +33,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="hud"><div id="lap"></div></div>
-<div id="dash"></div>
+<div id="dbg"></div>
 <div id="wheel"></div>
 <div id="speed"><span id="kmh">0</span><small>км/ч</small></div>
 <div id="brake" class="pad"></div>
@@ -43,7 +42,7 @@
 <div id="menu">
   <h1>ТАРАН</h1>
   <button id="start">▶ Играть</button>
-  <p>Держи телефон горизонтально, как руль, и наклоняй его влево-вправо. Справа — газ, слева — тормоз.</p>
+  <p>Держи телефон горизонтально, как руль, и поворачивай его влево-вправо. Справа — газ, слева — тормоз.</p>
   <p>ПК: A/D — руль, W — газ, S — тормоз, C — пересчитать «прямо»</p>
 </div>
 
@@ -52,8 +51,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const TRACK_HALF = 7, LAPS = 3, UP = new THREE.Vector3(0,1,0);
-const SIGN = 1;      // если руль крутится в обратную сторону, поставь -1
-const STEER_DEG = 30; // наклон на 30° дает полный поворот руля
+const SIGN = 1;        // если руль крутит в обратную сторону, поставь -1
+const STEER_DEG = 40;  // наклон в градусах, при котором руль на полном ходу
+const DEADZONE = 1.5;  // мёртвая зона в градусах
 
 // ---------- сцена ----------
 const canvas = document.getElementById('c');
@@ -128,8 +128,7 @@ const trees = new THREE.InstancedMesh(treeGeo,
   new THREE.MeshStandardMaterial({color: 0x22331f, roughness: 1}), TREES);
 const dummy = new THREE.Object3D();
 for (let i = 0; i < TREES; i++) {
-  const s = Math.random() * L;
-  const sp = sample(s);
+  const sp = sample(Math.random() * L);
   const q = sp.p.addScaledVector(sp.side, (Math.random() < .5 ? -1 : 1) * (TRACK_HALF + 4 + Math.random() * 70));
   const k = 0.7 + Math.random() * 0.9;
   dummy.position.set(q.x, -5, q.z);
@@ -191,7 +190,7 @@ function updateSnow(dt) {
   snowGeo.attributes.position.needsUpdate = true;
 }
 
-// ---------- управление клавиатурой и кнопками ----------
+// ---------- клавиатура и кнопки ----------
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
@@ -209,42 +208,57 @@ brakeEl.addEventListener('pointerdown', e => { brakeBtn = true; e.preventDefault
   brakeEl.addEventListener(t, () => brakeBtn = false);
 });
 
-// ---------- наклон ----------
-// Берём гравитацию и считаем крен в плоскости экрана.
-// Это работает и в горизонтальном, и в вертикальном положении.
-let rollF = 0, rollInit = false, zero = null, tiltSteer = 0;
+// ---------- наклон телефона ----------
+// Угол крена в плоскости экрана. 0° = телефон ровно.
+// Разница углов всегда приводится к диапазону −180..180, поэтому руль не «прыгает».
+let rollF = null, zero = null, steerTarget = 0, lastDelta = 0;
 
-function screenAngleRad() {
-  const ang = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
-  return ang * Math.PI / 180;
+function angleDiff(a, b) {
+  let d = a - b;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  return d;
+}
+
+function screenAngle() {
+  if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+  return window.orientation || 0;
 }
 
 function onMotion(e) {
   const g = e.accelerationIncludingGravity;
   if (!g || g.x == null || g.y == null) return;
-  // переводим гравитацию в систему координат экрана
-  const a = -screenAngleRad();
+
+  // переводим показания датчика в систему координат экрана
+  const a = screenAngle() * Math.PI / 180;
   const sx = g.x * Math.cos(a) - g.y * Math.sin(a);
   const sy = g.x * Math.sin(a) + g.y * Math.cos(a);
-  const r = Math.atan2(sx, sy) * 180 / Math.PI;   // 0° = телефон ровно
-  if (!rollInit) { rollF = r; rollInit = true; }
-  rollF += (r - rollF) * 0.25;                    // сглаживание дрожания
-  if (zero === null) zero = rollF;                // калибровка: текущее положение = прямо
-  let d = rollF - zero;
-  if (Math.abs(d) < 2) d = 0;                     // мёртвая зона
-  tiltSteer = Math.max(-1, Math.min(1, d * SIGN / STEER_DEG));
+  const r = Math.atan2(sx, sy) * 180 / Math.PI;
+
+  if (rollF === null) rollF = r;
+  rollF += angleDiff(r, rollF) * 0.2;        // сглаживание дрожания рук
+  if (zero === null) zero = rollF;           // текущее положение = прямо
+
+  lastDelta = angleDiff(rollF, zero);
+  let d = lastDelta;
+  if (Math.abs(d) < DEADZONE) d = 0;
+  steerTarget = Math.max(-1, Math.min(1, d * SIGN / STEER_DEG));
 }
 
-// при повороте экрана пересчитываем ноль
-addEventListener('resize', () => { zero = null; });
+// пересчитываем «прямо» только при смене ориентации экрана,
+// а не при resize (resize срабатывает, когда Safari прячет адресную строку)
+function resetZero() { zero = null; }
+if (screen.orientation) screen.orientation.addEventListener('change', resetZero);
+addEventListener('orientationchange', resetZero);
 
 // ---------- машина ----------
 const car = {d: 0, x: 0, xv: 0, v: 0, steer: 0, yaw: 0, lap: 0};
 let started = false, t = 0;
 
 function update(dt) {
-  const target = Math.max(-1, Math.min(1, tiltSteer + k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')));
-  car.steer += (target - car.steer) * Math.min(1, dt * 4);   // плавнее, меньше дёрганья
+  const keyTurn = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
+  const target = Math.max(-1, Math.min(1, steerTarget + keyTurn));
+  car.steer += (target - car.steer) * Math.min(1, dt * 4);
 
   const gas = gasBtn || !!(keys.KeyW || keys.ArrowUp);
   const brake = brakeBtn || !!(keys.KeyS || keys.ArrowDown);
@@ -257,7 +271,7 @@ function update(dt) {
   const {tan, side} = sample(car.d);
   const tan2 = sample(car.d + 3).tan;
   const bend = tan2.clone().sub(tan).divideScalar(3).dot(side);
-  car.xv = car.steer * car.v * 0.12 - bend * car.v * car.v * 0.035;   // меньше боковая скорость
+  car.xv = car.steer * car.v * 0.12 - bend * car.v * car.v * 0.035;
   car.x += car.xv * dt;
 
   const off = Math.abs(car.x);
@@ -270,7 +284,7 @@ function update(dt) {
   car.yaw += (-car.steer * 0.05 - car.yaw) * Math.min(1, dt * 4);
 }
 
-// ---------- камера ----------
+// ---------- камера (вид из кабины) ----------
 const headPos = new THREE.Vector3(), dirV = new THREE.Vector3();
 function updateCamera() {
   const {p, tan, side} = sample(car.d);
@@ -290,11 +304,12 @@ function updateCamera() {
 
 // ---------- HUD ----------
 const kmhEl = document.getElementById('kmh'), lapEl = document.getElementById('lap'),
-      wheelEl = document.getElementById('wheel');
+      wheelEl = document.getElementById('wheel'), dbgEl = document.getElementById('dbg');
 function updateHUD() {
   kmhEl.textContent = Math.round(car.v * 3.6);
   lapEl.textContent = car.lap >= LAPS ? 'Финиш!' : `Круг ${car.lap + 1} / ${LAPS}`;
-  wheelEl.style.transform = `rotate(${car.steer * 90}deg)`;
+  wheelEl.style.transform = `rotate(${car.steer * 120}deg)`;
+  dbgEl.textContent = `Наклон: ${Math.round(lastDelta)}°`;
 }
 
 // ---------- цикл ----------
@@ -320,13 +335,12 @@ addEventListener('resize', () => {
 document.getElementById('start').onclick = async () => {
   if (innerHeight > innerWidth) return;   // в вертикальном режиме не стартуем
   try {
-    // на iOS одно разрешение открывает и датчики наклона, и движение
     if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
       await DeviceMotionEvent.requestPermission();
     }
   } catch (e) { console.warn(e); }
+  zero = null; rollF = null;
   addEventListener('devicemotion', onMotion);
-  zero = null;
   if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
   document.getElementById('menu').style.display = 'none';
