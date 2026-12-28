@@ -8,16 +8,8 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
-  #wheel{position:fixed;left:50%;bottom:-12vh;width:30vh;height:30vh;margin-left:-15vh;border-radius:50%;box-sizing:border-box;
-    border:1.2vh solid #1d1714;box-shadow:0 0 3vh rgba(0,0,0,.8);z-index:3;pointer-events:none;opacity:.7}
-  #wheel::before,#wheel::after{content:"";position:absolute;background:#1d1714}
-  #wheel::before{left:0;right:0;top:50%;height:1.8vh;margin-top:-.9vh}
-  #wheel::after{top:0;bottom:50%;left:50%;width:1.8vh;margin-left:-.9vh}
   #hud{position:fixed;top:3vh;left:4vw;color:#ffe9c9;font-size:4vmin;text-shadow:0 0 8px #000;z-index:5;pointer-events:none}
   #dbg{position:fixed;top:12vh;left:4vw;color:#ffe9c9;font-size:2.6vmin;opacity:.6;text-shadow:0 0 6px #000;z-index:5;pointer-events:none}
-  #speed{position:fixed;right:6vw;bottom:4vh;color:#ffb46b;text-align:right;z-index:5;pointer-events:none;text-shadow:0 0 12px rgba(255,140,60,.6)}
-  #kmh{font-size:10vmin;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-  #speed small{display:block;font-size:3vmin;opacity:.8}
   #brake{position:fixed;top:0;bottom:0;left:0;width:50%;z-index:4;background:transparent}
   #menu{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:rgba(10,6,3,.72);color:#f3e9dc;text-align:center;padding:20px;box-sizing:border-box}
@@ -33,15 +25,13 @@
 <canvas id="c"></canvas>
 <div id="hud"><div id="lap"></div></div>
 <div id="dbg"></div>
-<div id="wheel"></div>
-<div id="speed"><span id="kmh">0</span><small>км/ч</small></div>
 <div id="brake"></div>
 
 <div id="menu">
   <h1>ТАРАН</h1>
   <button id="start">▶ Играть</button>
   <p>Держи телефон горизонтально, как руль, и поворачивай его влево-вправо. Газ включается сам. Удержание левой половины экрана — тормоз.</p>
-  <p>ПК: A/D — руль, W или ничего — газ, S — тормоз, C — пересчитать «прямо»</p>
+  <p>ПК: A/D — руль, S — тормоз, C — пересчитать «прямо»</p>
 </div>
 
 <div id="rot">Поверни телефон горизонтально</div>
@@ -49,10 +39,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const TRACK_HALF = 7, LAPS = 3, UP = new THREE.Vector3(0,1,0);
-const SIGN = -1;       // -1: руль не перепутан (если снова перепутало, поставь 1)
+const SIGN = -1;       // -1: руль не перепутан (если перепутало, поставь 1)
 const STEER_DEG = 40;  // наклон в градусах, при котором руль на полном ходу
 const DEADZONE = 1.5;  // мёртвая зона в градусах
-const LOOK_DROP = 6;   // насколько камера смотрит вниз, чтобы дорога была видна выше
+const LOOK_DROP = 6;   // камера смотрит чуть вниз, дорога видна выше панели
 
 // ---------- сцена ----------
 const canvas = document.getElementById('c');
@@ -67,6 +57,7 @@ scene.background = new THREE.Color(0x1a120c);
 scene.fog = new THREE.Fog(0x3a2817, 30, 260);
 
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 1000);
+scene.add(camera);
 
 scene.add(new THREE.HemisphereLight(0x8fa3c4, 0x3a2614, 0.7));
 const moon = new THREE.DirectionalLight(0x9fb6ff, 0.4);
@@ -74,6 +65,87 @@ moon.position.set(-60, 90, 40);
 scene.add(moon);
 const headlight = new THREE.SpotLight(0xffd9a0, 3, 140, Math.PI / 6, 0.5, 1);
 scene.add(headlight, headlight.target);
+
+// ---------- кабина (прикреплена к камере) ----------
+const cabin = new THREE.Group();
+camera.add(cabin);
+
+const dashMat  = new THREE.MeshStandardMaterial({color: 0x2a1d14, roughness: 0.85});
+const trimMat  = new THREE.MeshStandardMaterial({color: 0x0d0907, roughness: 0.7});
+const pillarMat= new THREE.MeshStandardMaterial({color: 0x17110d, roughness: 0.8});
+
+// торпедо (приборная панель)
+const dash = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.46, 1.0), dashMat);
+dash.position.set(0, -0.95, -1.3);
+cabin.add(dash);
+
+// капот приборной панели, на котором стоит спидометр
+const hood = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.25), trimMat);
+hood.position.set(0, -0.62, -1.2);
+cabin.add(hood);
+
+// стойки лобового стекла
+for (const s of [-1, 1]) {
+  const pil = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.12), pillarMat);
+  pil.position.set(s * 1.0, 0.2, -1.1);
+  pil.rotation.z = s * 0.08;
+  cabin.add(pil);
+}
+
+// мягкий тёплый свет внутри кабины
+const cabinLight = new THREE.PointLight(0xffa860, 0.5, 2.5);
+cabinLight.position.set(0, -0.3, -0.4);
+cabin.add(cabinLight);
+
+// спидометр (рисуем на canvas)
+const gCv = document.createElement('canvas'); gCv.width = 512; gCv.height = 256;
+const gCtx = gCv.getContext('2d');
+const gTex = new THREE.CanvasTexture(gCv);
+const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.23), new THREE.MeshBasicMaterial({map: gTex}));
+gauge.position.set(0, -0.45, -1.0);
+cabin.add(gauge);
+
+function drawGauge(kmh) {
+  const g = gCtx, cx = 256, cy = 130, R = 110;
+  g.fillStyle = '#060809'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#ffb46b'; g.lineWidth = 6;
+  g.beginPath(); g.arc(cx, cy, R, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
+  for (let i = 0; i <= 20; i++) {
+    const a = Math.PI * 0.75 + i / 20 * Math.PI * 1.5;
+    const r1 = R - 8, r2 = R - (i % 2 ? 18 : 30);
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+    g.stroke();
+  }
+  const na = Math.PI * 0.75 + Math.min(kmh / 200, 1) * Math.PI * 1.5;
+  g.strokeStyle = '#ff5a3c'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(na) * (R - 14), cy + Math.sin(na) * (R - 14)); g.stroke();
+  g.fillStyle = '#ffe9c9'; g.textAlign = 'center';
+  g.font = 'bold 64px system-ui'; g.fillText(String(Math.round(kmh)), cx, cy + 70);
+  g.font = '24px system-ui'; g.fillStyle = '#ffb46b'; g.fillText('км/ч', cx, cy + 100);
+  gTex.needsUpdate = true;
+}
+
+// руль: наклон руля (вперёд-назад) и вращение (влево-вправо)
+const wheelTilt = new THREE.Group();
+wheelTilt.position.set(0, -0.6, -0.75);
+wheelTilt.rotation.x = -0.4;
+cabin.add(wheelTilt);
+const wheelSpin = new THREE.Group();
+wheelTilt.add(wheelSpin);
+wheelSpin.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 12, 48), trimMat));
+const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 16), trimMat);
+hub.rotation.x = Math.PI / 2;
+wheelSpin.add(hub);
+for (let i = 0; i < 3; i++) {
+  const a = i * 2 * Math.PI / 3 + Math.PI / 2;
+  const sp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.03), trimMat);
+  sp.position.set(Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0);
+  sp.rotation.z = a;
+  wheelSpin.add(sp);
+}
 
 // ---------- трасса ----------
 const pts = [];
@@ -106,8 +178,7 @@ function ribbon(o0, o1, y, color) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color, roughness: 0.9, side: THREE.DoubleSide}));
-  scene.add(m);
+  scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({color, roughness: 0.9, side: THREE.DoubleSide})));
 }
 ribbon(-TRACK_HALF, TRACK_HALF, 0.05, 0x3b3733);
 ribbon(-TRACK_HALF, -TRACK_HALF + 0.25, 0.06, 0xd8d0c0);
@@ -193,7 +264,7 @@ function updateSnow(dt) {
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
-  if (e.code === 'KeyC') zero = null;   // пересчитать «прямо»
+  if (e.code === 'KeyC') zero = null;
 });
 addEventListener('keyup', e => keys[e.code] = false);
 const k = c => keys[c] ? 1 : 0;
@@ -205,7 +276,6 @@ brakeEl.addEventListener('pointerdown', e => { brakeBtn = true; e.preventDefault
   brakeEl.addEventListener(t, () => brakeBtn = false));
 
 // ---------- наклон телефона ----------
-// Угол крена в плоскости экрана. 0° = телефон ровно.
 let rollF = null, zero = null, steerTarget = 0, lastDelta = 0;
 
 function angleDiff(a, b) {
@@ -223,7 +293,6 @@ function screenAngle() {
 function onMotion(e) {
   const g = e.accelerationIncludingGravity;
   if (!g || g.x == null || g.y == null) return;
-
   const a = screenAngle() * Math.PI / 180;
   const sx = g.x * Math.cos(a) - g.y * Math.sin(a);
   const sy = g.x * Math.sin(a) + g.y * Math.cos(a);
@@ -253,8 +322,6 @@ function update(dt) {
   car.steer += (target - car.steer) * Math.min(1, dt * 4);
 
   const brake = brakeBtn || !!(keys.KeyS || keys.ArrowDown);
-
-  // газ включён всегда, тормоз — удержание
   let a = 14 * (1 - car.v / 40);
   if (brake) a -= 35;
   if (car.lap >= LAPS) a = -car.v * 0.8;
@@ -286,7 +353,7 @@ function updateCamera() {
 
   camera.position.copy(headPos);
   lookPt.copy(headPos).addScaledVector(dirV, 40);
-  lookPt.y -= LOOK_DROP;                 // смотрим чуть вниз, дорога поднимается выше
+  lookPt.y -= LOOK_DROP;
   camera.lookAt(lookPt);
   camera.rotateZ(-car.steer * 0.02);
 
@@ -297,13 +364,12 @@ function updateCamera() {
 }
 
 // ---------- HUD ----------
-const kmhEl = document.getElementById('kmh'), lapEl = document.getElementById('lap'),
-      wheelEl = document.getElementById('wheel'), dbgEl = document.getElementById('dbg');
+const lapEl = document.getElementById('lap'), dbgEl = document.getElementById('dbg');
 function updateHUD() {
-  kmhEl.textContent = Math.round(car.v * 3.6);
   lapEl.textContent = car.lap >= LAPS ? 'Финиш!' : `Круг ${car.lap + 1} / ${LAPS}`;
-  wheelEl.style.transform = `rotate(${car.steer * 120}deg)`;
+  wheelSpin.rotation.z = -car.steer * 2.2;        // руль крутится по часовой при повороте вправо
   dbgEl.textContent = `Наклон: ${Math.round(lastDelta)}°`;
+  drawGauge(car.v * 3.6);
 }
 
 // ---------- цикл ----------
