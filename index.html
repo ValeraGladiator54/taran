@@ -8,18 +8,17 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
-  #wheel{position:fixed;left:50%;bottom:-22vh;width:40vh;height:40vh;margin-left:-20vh;border-radius:50%;box-sizing:border-box;
-    border:1.6vh solid #1d1714;box-shadow:0 0 3vh rgba(0,0,0,.8);z-index:3;pointer-events:none;opacity:.9}
+  #wheel{position:fixed;left:50%;bottom:-12vh;width:30vh;height:30vh;margin-left:-15vh;border-radius:50%;box-sizing:border-box;
+    border:1.2vh solid #1d1714;box-shadow:0 0 3vh rgba(0,0,0,.8);z-index:3;pointer-events:none;opacity:.7}
   #wheel::before,#wheel::after{content:"";position:absolute;background:#1d1714}
-  #wheel::before{left:0;right:0;top:50%;height:2.4vh;margin-top:-1.2vh}
-  #wheel::after{top:0;bottom:50%;left:50%;width:2.4vh;margin-left:-1.2vh}
+  #wheel::before{left:0;right:0;top:50%;height:1.8vh;margin-top:-.9vh}
+  #wheel::after{top:0;bottom:50%;left:50%;width:1.8vh;margin-left:-.9vh}
   #hud{position:fixed;top:3vh;left:4vw;color:#ffe9c9;font-size:4vmin;text-shadow:0 0 8px #000;z-index:5;pointer-events:none}
   #dbg{position:fixed;top:12vh;left:4vw;color:#ffe9c9;font-size:2.6vmin;opacity:.6;text-shadow:0 0 6px #000;z-index:5;pointer-events:none}
   #speed{position:fixed;right:6vw;bottom:4vh;color:#ffb46b;text-align:right;z-index:5;pointer-events:none;text-shadow:0 0 12px rgba(255,140,60,.6)}
   #kmh{font-size:10vmin;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
   #speed small{display:block;font-size:3vmin;opacity:.8}
-  .pad{position:fixed;bottom:0;height:45vh;width:30vw;z-index:4;background:transparent}
-  #gas{right:0} #brake{left:0}
+  #brake{position:fixed;top:0;bottom:0;left:0;width:50%;z-index:4;background:transparent}
   #menu{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:rgba(10,6,3,.72);color:#f3e9dc;text-align:center;padding:20px;box-sizing:border-box}
   #menu h1{font-size:12vmin;margin:0 0 4vh;letter-spacing:.2em;font-weight:300}
@@ -36,14 +35,13 @@
 <div id="dbg"></div>
 <div id="wheel"></div>
 <div id="speed"><span id="kmh">0</span><small>км/ч</small></div>
-<div id="brake" class="pad"></div>
-<div id="gas" class="pad"></div>
+<div id="brake"></div>
 
 <div id="menu">
   <h1>ТАРАН</h1>
   <button id="start">▶ Играть</button>
-  <p>Держи телефон горизонтально, как руль, и поворачивай его влево-вправо. Справа — газ, слева — тормоз.</p>
-  <p>ПК: A/D — руль, W — газ, S — тормоз, C — пересчитать «прямо»</p>
+  <p>Держи телефон горизонтально, как руль, и поворачивай его влево-вправо. Газ включается сам. Удержание левой половины экрана — тормоз.</p>
+  <p>ПК: A/D — руль, W или ничего — газ, S — тормоз, C — пересчитать «прямо»</p>
 </div>
 
 <div id="rot">Поверни телефон горизонтально</div>
@@ -51,9 +49,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const TRACK_HALF = 7, LAPS = 3, UP = new THREE.Vector3(0,1,0);
-const SIGN = 1;        // если руль крутит в обратную сторону, поставь -1
+const SIGN = -1;       // -1: руль не перепутан (если снова перепутало, поставь 1)
 const STEER_DEG = 40;  // наклон в градусах, при котором руль на полном ходу
 const DEADZONE = 1.5;  // мёртвая зона в градусах
+const LOOK_DROP = 6;   // насколько камера смотрит вниз, чтобы дорога была видна выше
 
 // ---------- сцена ----------
 const canvas = document.getElementById('c');
@@ -190,7 +189,7 @@ function updateSnow(dt) {
   snowGeo.attributes.position.needsUpdate = true;
 }
 
-// ---------- клавиатура и кнопки ----------
+// ---------- клавиатура и тормоз ----------
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
@@ -199,18 +198,14 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys[e.code] = false);
 const k = c => keys[c] ? 1 : 0;
 
-let gasBtn = false, brakeBtn = false;
-const gasEl = document.getElementById('gas'), brakeEl = document.getElementById('brake');
-gasEl.addEventListener('pointerdown', e => { gasBtn = true; e.preventDefault(); });
+let brakeBtn = false;
+const brakeEl = document.getElementById('brake');
 brakeEl.addEventListener('pointerdown', e => { brakeBtn = true; e.preventDefault(); });
-['pointerup', 'pointercancel', 'pointerleave'].forEach(t => {
-  gasEl.addEventListener(t, () => gasBtn = false);
-  brakeEl.addEventListener(t, () => brakeBtn = false);
-});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t =>
+  brakeEl.addEventListener(t, () => brakeBtn = false));
 
 // ---------- наклон телефона ----------
 // Угол крена в плоскости экрана. 0° = телефон ровно.
-// Разница углов всегда приводится к диапазону −180..180, поэтому руль не «прыгает».
 let rollF = null, zero = null, steerTarget = 0, lastDelta = 0;
 
 function angleDiff(a, b) {
@@ -229,15 +224,14 @@ function onMotion(e) {
   const g = e.accelerationIncludingGravity;
   if (!g || g.x == null || g.y == null) return;
 
-  // переводим показания датчика в систему координат экрана
   const a = screenAngle() * Math.PI / 180;
   const sx = g.x * Math.cos(a) - g.y * Math.sin(a);
   const sy = g.x * Math.sin(a) + g.y * Math.cos(a);
   const r = Math.atan2(sx, sy) * 180 / Math.PI;
 
   if (rollF === null) rollF = r;
-  rollF += angleDiff(r, rollF) * 0.2;        // сглаживание дрожания рук
-  if (zero === null) zero = rollF;           // текущее положение = прямо
+  rollF += angleDiff(r, rollF) * 0.2;
+  if (zero === null) zero = rollF;
 
   lastDelta = angleDiff(rollF, zero);
   let d = lastDelta;
@@ -245,8 +239,6 @@ function onMotion(e) {
   steerTarget = Math.max(-1, Math.min(1, d * SIGN / STEER_DEG));
 }
 
-// пересчитываем «прямо» только при смене ориентации экрана,
-// а не при resize (resize срабатывает, когда Safari прячет адресную строку)
 function resetZero() { zero = null; }
 if (screen.orientation) screen.orientation.addEventListener('change', resetZero);
 addEventListener('orientationchange', resetZero);
@@ -260,10 +252,10 @@ function update(dt) {
   const target = Math.max(-1, Math.min(1, steerTarget + keyTurn));
   car.steer += (target - car.steer) * Math.min(1, dt * 4);
 
-  const gas = gasBtn || !!(keys.KeyW || keys.ArrowUp);
   const brake = brakeBtn || !!(keys.KeyS || keys.ArrowDown);
 
-  let a = gas ? 14 * (1 - car.v / 40) : -(0.5 + 0.01 * car.v);
+  // газ включён всегда, тормоз — удержание
+  let a = 14 * (1 - car.v / 40);
   if (brake) a -= 35;
   if (car.lap >= LAPS) a = -car.v * 0.8;
   car.v = Math.max(0, car.v + a * dt);
@@ -285,7 +277,7 @@ function update(dt) {
 }
 
 // ---------- камера (вид из кабины) ----------
-const headPos = new THREE.Vector3(), dirV = new THREE.Vector3();
+const headPos = new THREE.Vector3(), dirV = new THREE.Vector3(), lookPt = new THREE.Vector3();
 function updateCamera() {
   const {p, tan, side} = sample(car.d);
   headPos.copy(p).addScaledVector(side, car.x);
@@ -293,7 +285,9 @@ function updateCamera() {
   dirV.copy(tan).applyAxisAngle(UP, car.yaw).normalize();
 
   camera.position.copy(headPos);
-  camera.lookAt(headPos.clone().addScaledVector(dirV, 40));
+  lookPt.copy(headPos).addScaledVector(dirV, 40);
+  lookPt.y -= LOOK_DROP;                 // смотрим чуть вниз, дорога поднимается выше
+  camera.lookAt(lookPt);
   camera.rotateZ(-car.steer * 0.02);
 
   headlight.position.copy(headPos).addScaledVector(dirV, 1.5);
@@ -333,7 +327,7 @@ addEventListener('resize', () => {
 
 // ---------- старт ----------
 document.getElementById('start').onclick = async () => {
-  if (innerHeight > innerWidth) return;   // в вертикальном режиме не стартуем
+  if (innerHeight > innerWidth) return;
   try {
     if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
       await DeviceMotionEvent.requestPermission();
